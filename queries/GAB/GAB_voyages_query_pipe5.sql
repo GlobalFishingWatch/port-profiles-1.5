@@ -92,7 +92,7 @@ additional_vessels AS(
       AND vessel_class_source_agreement IN ("high")
       AND fishing_source_agreement IN ("high")
       AND on_fishing_list_rf
-      AND NOT registry_is_carrier AND NOT registry_is_bunker
+      AND registry_is_carrier IS NOT TRUE AND registry_is_bunker IS NOT TRUE
      ),
 
 -- MED: product FVs that are also rf FV or on a registry
@@ -111,7 +111,7 @@ additional_vessels AS(
       AND prod_shiptype IN ("fishing")
       AND (on_fishing_list_rf OR ssvid IN (
         SELECT ssvid FROM `global-fishing-watch.pipe_ais_identity_v4_published.identity_authorization`))
-      AND NOT registry_is_carrier AND NOT registry_is_bunker
+      AND registry_is_carrier IS NOT TRUE AND registry_is_bunker IS NOT TRUE
       AND
     -- anti join to get vessels that don't match high conf list by ssvid or year:
     NOT EXISTS (
@@ -143,7 +143,7 @@ additional_vessels AS(
       OR on_fishing_list_sr
       -- OR on_fishing_list_nn
        )
-    AND NOT registry_is_carrier AND NOT registry_is_bunker
+    AND registry_is_carrier IS NOT TRUE AND registry_is_bunker IS NOT TRUE
     -- anti joins to get vessels that don't match high/med conf list by ssvid or year:
     AND NOT EXISTS (
       SELECT ssvid, year
@@ -1385,7 +1385,7 @@ num_encounters AS (
     FROM
       all_voyages
     WHERE
-      (end_port_iso3 != vessel_iso3
+      (end_port_iso3 IS DISTINCT FROM vessel_iso3 -- changed from != to allow for null vessel flags
       AND NOT (end_port_iso3 IN (
         SELECT
           iso3
@@ -1708,32 +1708,3 @@ SELECT DISTINCT
     PARTITION BY trip_id
     ORDER BY prev_visit_ts DESC) AS prev_visit_timestamp,
 FROM join_visits
-
-
-/*
---------------------------------------
--- pull vessel list entering POI
--- comment this block out if want voyages
---------------------------------------
-  SELECT
-    DISTINCT
-    ssvid,
-    year,
-    shipname,
-    vessel_flag_best,
-    callsign,
-    imo,
-    vessel_class_best,
-    geartype_best,
-    vessel_class_initial,
-    class_confidence_initial,
-    count(*) as visits_in_timeperiod,
-    count(num_encounters) AS total_encounters,
-    count(num_loitering) AS total_loitering,
-    count(num_fishing) AS total_fishing,
-    count(num_AISdisabling) AS total_AISdisabling
-  FROM pull_by_anchorage
-  GROUP BY 1,2,3,4,5,6,7,8,9,10
-
-
-*/

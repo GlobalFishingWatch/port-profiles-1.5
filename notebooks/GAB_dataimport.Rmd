@@ -55,7 +55,7 @@ start_year <- 2023 ##
 end_year <- 2025 ## 
 
 # # when to look for previous visits
-prev_visit_search_date <- "'2021-01-01 00:00:00 UTC'" 
+prev_visit_search_date <- "'2022-01-01 00:00:00 UTC'" 
 
 # import QA vessel list from TMT for including potentially missed vessels
 # tmt_masterlist <- read.csv(here::here("data","TMT_qa_vessel_list", "Master_list_v5_march2026.csv"), header=T) 
@@ -102,7 +102,7 @@ missing_voyages_df <- ""
 # load query
 voyages_q <- readr::read_file(here::here("queries", "GAB", "GAB_voyages_query_pipe5.sql"))
 
-voyages <- fishwatchr::gfw_query(query = glue::glue(voyages_q, 
+voyages_test <- fishwatchr::gfw_query(query = glue::glue(voyages_q, 
                                                     start_date = start_date,
                                                     end_date = end_date,
                                                     start_year = start_year,
