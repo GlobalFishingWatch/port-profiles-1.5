@@ -58,8 +58,8 @@ end_year <- 2025 ##
 prev_visit_search_date <- "'2022-01-01 00:00:00 UTC'" 
 
 # import QA vessel list from TMT for including potentially missed vessels
-# tmt_masterlist <- read.csv(here::here("data","TMT_qa_vessel_list", "Master_list_v5_march2026.csv"), header=T) 
-# ssvid_master_include <- tmt_masterlist %>% filter(Include == "Yes") %>% pull(ssvid) %>% as.character(.)
+tmt_masterlist <- read.csv(here::here("data","TMT_qa_vessel_list", "Master_list_v5_march2026.csv"), header=T)
+ssvid_master_include <- tmt_masterlist %>% filter(Include == "Yes") %>% pull(ssvid) %>% as.character(.)
         
 ```
 
@@ -73,7 +73,7 @@ country_iso3 <- "'GAB'"
 # country <- 'GAB'
 
 # additional MMSIs to force in
-missing_ssvids_manual <- c('')
+missing_ssvids_manual <- c('777777777')
 
 missing_ssvids <- c(missing_ssvids_manual, ssvid_master_include) %>% paste0("'", ., "'", collapse = ", ")
 missing_ssvids <- c('')
@@ -102,7 +102,7 @@ missing_voyages_df <- ""
 # load query
 voyages_q <- readr::read_file(here::here("queries", "GAB", "GAB_voyages_query_pipe5.sql"))
 
-voyages_test <- fishwatchr::gfw_query(query = glue::glue(voyages_q, 
+voyages <- fishwatchr::gfw_query(query = glue::glue(voyages_q, 
                                                     start_date = start_date,
                                                     end_date = end_date,
                                                     start_year = start_year,
