@@ -58,8 +58,8 @@ end_year <- 2025 ##
 prev_visit_search_date <- "'2022-01-01 00:00:00 UTC'" 
 
 # import QA vessel list from TMT for including potentially missed vessels
-tmt_masterlist <- read.csv(here::here("data","TMT_qa_vessel_list", "Master_list_v5_march2026.csv"), header=T)
-ssvid_master_include <- tmt_masterlist %>% filter(Include == "Yes") %>% pull(ssvid) %>% as.character(.)
+masterlist <- read.csv(here::here("data","TMT_qa_vessel_list", "Master_list_v6_december2026.csv"), header=T)
+ssvid_master_keep <- masterlist %>% filter(Include == "Yes") %>% pull(ssvid) %>% as.character(.)
         
 ```
 
@@ -70,12 +70,12 @@ country_iso3 <- "'GAB'"
 # port_name <- "'ABIDJAN'"
 
 # file names
-# country <- 'GAB'
+country <- 'GAB'
 
 # additional MMSIs to force in
-missing_ssvids_manual <- c('777777777')
+missing_ssvids_manual <- c('777777777', '412209067')
 
-missing_ssvids <- c(missing_ssvids_manual, ssvid_master_include) %>% paste0("'", ., "'", collapse = ", ")
+missing_ssvids <- c(missing_ssvids_manual, ssvid_master_keep) %>% paste0("'", ., "'", collapse = ", ")
 missing_ssvids <- c('')
 
 ```
@@ -102,7 +102,7 @@ missing_voyages_df <- ""
 # load query
 voyages_q <- readr::read_file(here::here("queries", "GAB", "GAB_voyages_query_pipe5.sql"))
 
-voyages <- fishwatchr::gfw_query(query = glue::glue(voyages_q, 
+voyages_test <- fishwatchr::gfw_query(query = glue::glue(voyages_q, 
                                                     start_date = start_date,
                                                     end_date = end_date,
                                                     start_year = start_year,
@@ -116,6 +116,13 @@ voyages <- fishwatchr::gfw_query(query = glue::glue(voyages_q,
                                  con = con)$data
 
 ```
+## adding one vessel Maranda Octavo that visited just after study period
+```{r}
+voyages_marandaoctavo <- filter(voyages_marandaoctavo, ssvid == 242347400)
+voyages <- rbind(voyages, voyages_marandaoctavo)
+
+```
+
 
 ## add urls
 ```{r add gfw hyperlink for voyage, echo=F, warning=F, include=FALSE}
@@ -150,7 +157,7 @@ voyages_url <- bind_cols(voyages,
 voyages_reformat <- dplyr::select(voyages_url, vessel_name=shipname, mmsi=ssvid, vessel_id, callsign,
    vessel_flag=vessel_flag_best, imo, vessel_class_cat=vessel_class_initial, vessel_class_confidence = class_confidence_initial, vessel_class=vessel_class_best,
    vessel_type=geartype_best,  previous_port_country = start_port_iso3,
-   previous_port = start_port_label, trip_start, trip_start_confidence, trip_end, trip_end_confidence, trip_duration_days,
+   previous_port = start_port_label, trip_id, trip_start, trip_start_confidence, trip_end, trip_end_confidence, trip_duration_days,
    end_port = end_port_label, prev_visit_timestamp, at_dock, fishing=fishing, fishing_hours, fishing_eez=eezs, fishing_hs = high_seas, fishing_rfmos = rfmos, encounter= encounter, num_encounters, loitering=loitering, num_loitering, AISdisabling, num_AISdisabling, vv_url)
    #gaps=1, num_gaps, total_gap_hours)
 
@@ -163,8 +170,125 @@ write.csv(voyages_reformat, here::here("data", "GAB", paste(country,'_',start_ye
 ```
 
 
+```{r reconcile data with masterlist of port program QAd vessels}
+# master list imported above
+masterlist$mmsi <- as.character(masterlist$ssvid)
+
+# identify records to drop
+masterlist_drop <- filter(masterlist, Include == 'No')
+
+# remove these from df
+nrow(voyages_reformat); length(unique(voyages_reformat$mmsi))
+voyages_reformat <- voyages_reformat[!voyages_reformat$mmsi %in% masterlist_drop$mmsi, ]
+nrow(voyages_reformat); length(unique(voyages_reformat$mmsi))
+# 9 records dropped; 6 unique vessels
+
+# just include rows to keep from master 
+masterlist_keep <- filter(masterlist, Include == 'Yes')
+
+####---------------------------------------------------------------------------
+#### update values in master list keep to align with GFW values
+vessel_type_to_class <- c(
+  "Bunker"               = "bunker",
+  "Carrier vessel"       = "carrier",
+  "Fishing vessel"       = "fishing",
+  "Reefer containership" = "carrier",
+  "Support vessel"       = "support",
+  "UNKNOWN"              = NA_character_
+)
+
+gear_to_vessel_type <- c(
+  "Gillnets"            = "set_gillnets",
+  "Longline"            = "drifting_longlines",
+  "Pole and line"       = "pole_and_line",
+  "Pots and traps"      = "pots_and_traps",
+  "Purse seine"         = "tuna_purse_seines",
+  "Purse Seine"         = "tuna_purse_seines",
+  "purse_seine_support" = "purse_seine_support",
+  "Trawl"               = "trawlers",
+  "UNKNOWN"             = NA_character_
+)
+
+masterlist_keep <- masterlist_keep %>%
+  mutate(
+    # Map broad VesselType from masterlist to vessel_class
+    VesselClass = recode(
+      str_squish(as.character(VesselType)),
+      !!!vessel_type_to_class,
+      .default = NA_character_
+    ),
+    # Map specific GearType from masterlist to vessel_type
+    GearType = recode(
+      str_squish(as.character(GearType)),
+      !!!gear_to_vessel_type,
+      .default = NA_character_
+    )
+  )
+
+# Check the updated values
+table(masterlist_keep$VesselType, useNA = "ifany")
+table(masterlist_keep$GearType, useNA = "ifany")
+
+####---------------------------------------------------------------------------
+#######
+# Join update data to main data - CHECK to make sure no duplicates
+merged_df <- left_join(voyages_reformat, 
+                       dplyr::select(masterlist_keep, mmsi, CurrentName, CurrentFlag, VesselType,  GearType)
+                       , by = "mmsi")
+merged_df |> count(trip_id, sort = TRUE) 
+
+# Track whether any mapped column was updated on each row
+merged_df$master_updated <- FALSE
+
+# update columns when they aren't NA 
+# map columns to update from master list 
+column_mapping <- list(
+  vessel_name = "CurrentName",
+  vessel_flag = "CurrentFlag",
+  vessel_class  = "VesselType",
+  vessel_type  = "GearType"            
+)
+
+# Inspect unique values in update columns that aren't true NAs, confirms fix needed to replace loop 
+lapply(merged_df[unlist(column_mapping)], function(x) head(unique(x[!is.na(x)]), 10))
+
+# Replace values in gfw_df with master_df values (if not NA)
+for (main_col in names(column_mapping)) {
+  update_col <- column_mapping[[main_col]]
+
+  if (update_col %in% names(merged_df) && main_col %in% names(merged_df)) {
+    old_val <- merged_df[[main_col]]
+    new_val <- merged_df[[update_col]]
+    
+    # Convert empty/whitespace strings (and literal "NA") to true NA
+    if (is.character(new_val)) {
+      new_val <- trimws(new_val)
+      new_val[new_val %in% c("", "NA", "NULL")] <- NA_character_
+    }
+
+    # True when a non-NA master value exists and differs from the existing value
+    col_changed <- !is.na(new_val) & (is.na(old_val) | as.character(new_val) != as.character(old_val))
+
+    merged_df[[main_col]] <- dplyr::coalesce(new_val, old_val)
+    merged_df$master_updated <- merged_df$master_updated | col_changed
+
+    # Remove helper column after applying update
+    merged_df[[update_col]] <- NULL
+  }
+}
+
+# count of rows updated
+n_updated_rows <- sum(merged_df$master_updated, na.rm = TRUE)
+
+
+# retain only the original rows  
+table(merged_df$master_updated)  
+write.csv(merged_df, here::here("data", "GAB", paste0("GAB", "_voyages_01Jan2023_31Dec2025_", Sys.Date(), ".csv")), row.names = FALSE)
+```
+
+
 ```{r}
-unique_vessels_GAB <- voyages_reformat %>%
+unique_vessels_GAB <- merged_df %>%
   group_by(
     mmsi, 
     vessel_name, 
